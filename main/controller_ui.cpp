@@ -394,8 +394,8 @@ void controller_ui_render(const ControllerState &state, int64_t now_ms) {
 
   if (state.setup_mode) {
     snprintf(text, sizeof(text),
-             "Wi-Fi setup\n%s\nPass: %s\nOpen 192.168.4.1",
-             state.setup_ssid, state.setup_password);
+             "Wi-Fi setup\n%s\nOpen network\n192.168.4.1",
+             state.setup_ssid);
   } else if (!state.demo_mode) {
     snprintf(text, sizeof(text),
              "Linea Micra\nWi-Fi %s  HA %s\nTank %s  Flush %s\n%s",
