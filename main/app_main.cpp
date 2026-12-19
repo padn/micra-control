@@ -132,6 +132,8 @@ uint32_t s_power_command_token;
 uint32_t s_steam_toggle_command_token;
 uint32_t s_coffee_command_token;
 uint32_t s_steam_command_token;
+uint32_t s_backflush_command_token;
+int64_t s_backflush_pending_until_ms;
 bool s_last_remote_brewing;
 
 uint32_t lv_tick_get() {
@@ -332,6 +334,15 @@ bool snapshot_has_command_error(const HaMachineSnapshot &snapshot,
   return false;
 }
 
+bool snapshot_has_command_success(const HaMachineSnapshot &snapshot,
+                                  uint32_t token) {
+  if (token == 0) return false;
+  for (uint32_t success_token : snapshot.command_success_tokens) {
+    if (success_token == token) return true;
+  }
+  return false;
+}
+
 void toggle_power(ControllerState *state, int64_t now_ms) {
   if (state->demo_mode) {
     controller_state_toggle_power(*state, now_ms);
@@ -372,11 +383,25 @@ void toggle_steam(ControllerState *state, int64_t now_ms) {
   }
 }
 
-void start_backflush(ControllerState *state) {
-  if (state->demo_mode || !state->ha_connected || state->backflush_active) {
+void start_backflush(ControllerState *state, int64_t now_ms) {
+  if (state->demo_mode || !state->ha_connected || state->backflush_active ||
+      state->backflush_pending) {
     return;
   }
-  enqueue_command(HaCommandType::StartBackflush, 0.0f, nullptr);
+  uint32_t token = 0;
+  if (!enqueue_command(HaCommandType::StartBackflush, 0.0f, &token)) {
+    state->backflush_command_failed = true;
+    if (state->error[0] == '\0') {
+      std::snprintf(state->error, sizeof(state->error),
+                    "Backflush command unavailable");
+    }
+    return;
+  }
+  state->backflush_pending = true;
+  state->backflush_command_accepted = false;
+  state->backflush_command_failed = false;
+  s_backflush_command_token = token;
+  s_backflush_pending_until_ms = now_ms + kControlConfirmationTimeoutMs;
 }
 
 void clear_pending_controls(ControllerState *state,
@@ -403,6 +428,9 @@ void clear_pending_controls(ControllerState *state,
   state->steam_level_pending = false;
   state->power_pending = false;
   state->steam_pending = false;
+  state->backflush_pending = false;
+  state->backflush_command_accepted = false;
+  s_backflush_command_token = 0;
 }
 
 void apply_remote_snapshot(ControllerState *state,
@@ -419,7 +447,8 @@ void apply_remote_snapshot(ControllerState *state,
     if (!state->demo_mode &&
         (s_coffee_command_pending || s_steam_command_pending ||
          s_coffee_commit_at_ms != 0 || s_steam_commit_at_ms != 0 ||
-         s_power_command_pending || s_steam_toggle_command_pending)) {
+          s_power_command_pending || s_steam_toggle_command_pending ||
+          state->backflush_pending)) {
       clear_pending_controls(
           state, s_has_confirmed_snapshot ? &s_last_confirmed_snapshot : nullptr);
     }
@@ -465,6 +494,13 @@ void apply_remote_snapshot(ControllerState *state,
       s_steam_command_pending = false;
       s_steam_command_token = 0;
     }
+    if (state->backflush_pending &&
+        snapshot_has_command_error(snapshot, s_backflush_command_token)) {
+      state->backflush_pending = false;
+      state->backflush_command_accepted = false;
+      state->backflush_command_failed = true;
+      s_backflush_command_token = 0;
+    }
   }
 
   const bool power_pending =
@@ -499,6 +535,16 @@ void apply_remote_snapshot(ControllerState *state,
 
   state->water_tank_empty = snapshot.water_tank_empty;
   state->backflush_active = snapshot.backflush_active;
+  if (state->backflush_active) {
+    state->backflush_pending = false;
+    state->backflush_command_accepted = false;
+    state->backflush_command_failed = false;
+    s_backflush_command_token = 0;
+  } else if (state->backflush_pending &&
+             snapshot_has_command_success(snapshot,
+                                          s_backflush_command_token)) {
+    state->backflush_command_accepted = true;
+  }
 
   if (s_coffee_command_pending &&
       std::fabs(snapshot.coffee_target_c - s_pending_coffee_target_c) <= 0.05f) {
@@ -539,6 +585,7 @@ void apply_remote_snapshot(ControllerState *state,
 void resolve_pending_timeouts(ControllerState *state, int64_t now_ms) {
   if (!s_has_confirmed_snapshot) return;
   bool timed_out = false;
+  bool backflush_timed_out = false;
 
   if (s_power_command_pending && now_ms >= s_power_pending_until_ms) {
     s_power_command_pending = false;
@@ -573,9 +620,19 @@ void resolve_pending_timeouts(ControllerState *state, int64_t now_ms) {
     state->steam_level_pending = false;
     timed_out = true;
   }
+  if (state->backflush_pending && now_ms >= s_backflush_pending_until_ms) {
+    state->backflush_pending = false;
+    state->backflush_command_accepted = false;
+    state->backflush_command_failed = true;
+    s_backflush_command_token = 0;
+    timed_out = true;
+    backflush_timed_out = true;
+  }
 
   if (timed_out) {
-    std::snprintf(state->error, sizeof(state->error), "HA command timed out");
+    std::snprintf(state->error, sizeof(state->error), "%s",
+                  backflush_timed_out ? "Backflush not confirmed"
+                                      : "HA command timed out");
   }
 }
 
@@ -607,7 +664,7 @@ void handle_input() {
     } else if (s_controller_state.page == ControllerPage::Steam) {
       toggle_steam(&s_controller_state, now_ms);
     } else if (s_controller_state.page == ControllerPage::Backflush) {
-      start_backflush(&s_controller_state);
+      start_backflush(&s_controller_state, now_ms);
     }
   }
 }
@@ -629,7 +686,7 @@ void handle_ui_action(ControllerUiAction action, void *context) {
       toggle_steam(state, now_ms);
       break;
     case ControllerUiAction::StartBackflush:
-      start_backflush(state);
+      start_backflush(state, now_ms);
       break;
   }
 }

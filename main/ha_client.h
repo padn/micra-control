@@ -29,6 +29,8 @@ struct HaMachineSnapshot {
   char error[48];
   uint32_t command_error_sequence;
   uint32_t command_error_tokens[16];
+  uint32_t command_success_sequence;
+  uint32_t command_success_tokens[16];
 };
 
 esp_err_t ha_client_start(const DeviceSettings *settings,

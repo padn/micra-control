@@ -17,6 +17,9 @@ void controller_state_init(ControllerState &state) {
   state.ha_connected = false;
   state.water_tank_empty = false;
   state.backflush_active = false;
+  state.backflush_pending = false;
+  state.backflush_command_accepted = false;
+  state.backflush_command_failed = false;
   state.power_pending = false;
   state.steam_pending = false;
   state.coffee_target_pending = false;

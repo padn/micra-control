@@ -29,10 +29,11 @@ configuration.
 The interface has Home, Steam, Backflush, and Info pages, with
 coffee-temperature and steam-level controls, power and steam-boiler toggles,
 shot timing, and machine status. Start a backflush from its screen by tapping
-the button or long-pressing the panel button; the control is unavailable while
-disconnected or while a backflush is active. Targets display immediately while
-Home Assistant applies changes; failed, disconnected, or unconfirmed requests
-revert to the last reported state.
+the button or long-pressing the panel button. The screen shows when Home
+Assistant accepts the command and waits for the backflush sensor to confirm
+activity; failures and missing confirmation can be retried. Targets display
+immediately while Home Assistant applies changes; failed, disconnected, or
+unconfirmed requests revert to the last reported state.
 
 ## Build and flash
 

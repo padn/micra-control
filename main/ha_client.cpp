@@ -100,6 +100,15 @@ void set_command_error(const char *message, uint32_t command_token) {
   publish_snapshot(snapshot);
 }
 
+void set_command_success(uint32_t command_token) {
+  HaMachineSnapshot snapshot = latest_snapshot();
+  ++snapshot.command_success_sequence;
+  snapshot.command_success_tokens[snapshot.command_success_sequence % 16] =
+      command_token;
+  snapshot.error[0] = '\0';
+  publish_snapshot(snapshot);
+}
+
 bool remember_pending_command(uint32_t id, uint32_t token) {
   bool stored = false;
   portENTER_CRITICAL(&s_pending_command_mux);
@@ -454,7 +463,7 @@ void handle_server_message(const char *payload, size_t length) {
       uint32_t command_token = 0;
       if (take_pending_command(id, &command_token)) {
         if (success) {
-          set_snapshot_error("");
+          set_command_success(command_token);
         } else {
           const cJSON *error =
               cJSON_GetObjectItemCaseSensitive(message, "error");

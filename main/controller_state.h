@@ -36,6 +36,9 @@ struct ControllerState {
   bool ha_connected;
   bool water_tank_empty;
   bool backflush_active;
+  bool backflush_pending;
+  bool backflush_command_accepted;
+  bool backflush_command_failed;
   bool power_pending;
   bool steam_pending;
   bool coffee_target_pending;

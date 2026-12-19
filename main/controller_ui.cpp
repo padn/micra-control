@@ -387,36 +387,64 @@ void controller_ui_render(const ControllerState &state, int64_t now_ms) {
   lv_label_set_text(s_steam_chip_label, state.steam_on ? "STEAM ON" : "STEAM OFF");
 
   const bool backflush_active = state.ha_connected && state.backflush_active;
+  const bool backflush_pending = state.backflush_pending;
+  const bool backflush_failed = state.backflush_command_failed;
   const bool backflush_available =
-      !state.demo_mode && state.ha_connected && !backflush_active;
-  lv_label_set_text(s_backflush_status,
-                    state.demo_mode ? "CONFIGURE HOME ASSISTANT"
-                    : !state.ha_connected ? "HOME ASSISTANT OFFLINE"
-                    : backflush_active ? "CYCLE ACTIVE"
-                                       : "MACHINE READY");
-  lv_label_set_text(s_backflush_button_label,
-                    backflush_active ? "RUNNING" : "START FLUSH");
+      !state.demo_mode && state.ha_connected && !backflush_active &&
+      !backflush_pending;
+  const char *backflush_status = "MACHINE READY";
+  const char *backflush_button_text = "START FLUSH";
+  const char *backflush_hint = "TAP TO START";
+  if (state.demo_mode) {
+    backflush_status = "CONFIGURE HOME ASSISTANT";
+    backflush_button_text = "START FLUSH";
+    backflush_hint = "CONFIGURE HOME ASSISTANT";
+  } else if (!state.ha_connected) {
+    backflush_status = "HOME ASSISTANT OFFLINE";
+    backflush_button_text = "START FLUSH";
+    backflush_hint = "CONNECT TO START";
+  } else if (backflush_active) {
+    backflush_status = "CYCLE ACTIVE";
+    backflush_button_text = "RUNNING";
+    backflush_hint = "WAIT FOR CYCLE TO FINISH";
+  } else if (backflush_pending) {
+    backflush_status = state.backflush_command_accepted
+                           ? "COMMAND ACCEPTED"
+                           : "SENDING COMMAND";
+    backflush_button_text =
+        state.backflush_command_accepted ? "WAITING" : "SENDING";
+    backflush_hint = state.backflush_command_accepted
+                         ? "WAITING FOR SENSOR"
+                         : "CONTACTING HOME ASSISTANT";
+  } else if (backflush_failed) {
+    backflush_status = "START FAILED";
+    backflush_button_text = "TRY AGAIN";
+    backflush_hint = state.error[0] != '\0' ? state.error : "TAP TO TRY AGAIN";
+  } else if (state.error[0] != '\0') {
+    backflush_hint = state.error;
+  }
+  lv_label_set_text(s_backflush_status, backflush_status);
+  lv_label_set_text(s_backflush_button_label, backflush_button_text);
   lv_obj_set_style_bg_color(s_backflush_button,
                             lv_color_hex(backflush_available ? kAmber : kTrack),
                             0);
   lv_obj_set_style_border_color(
       s_backflush_button,
-      lv_color_hex(backflush_available ? kAmber : kMuted), 0);
+      lv_color_hex(backflush_available || backflush_pending ? kAmber : kMuted),
+      0);
   lv_obj_set_style_text_color(
       s_backflush_button_label,
-      lv_color_hex(backflush_available ? kBackground : kMuted), 0);
+      lv_color_hex(backflush_available || backflush_pending ? kBackground
+                                                            : kMuted),
+      0);
   lv_obj_set_style_text_color(
       s_backflush_status,
       lv_color_hex(backflush_active ? kReadyColor
-                     : state.ha_connected ? kSoft
-                                          : kOfflineColor),
+                     : backflush_pending ? kAmber
+                     : backflush_failed || !state.ha_connected
+                           ? kOfflineColor
+                           : kSoft),
       0);
-  const char *backflush_hint =
-      state.demo_mode ? "CONFIGURE HOME ASSISTANT"
-      : backflush_active ? "WAIT FOR CYCLE TO FINISH"
-      : state.ha_connected && state.error[0] != '\0' ? state.error
-      : state.ha_connected ? "TAP TO START"
-                           : "CONNECT TO START";
   lv_label_set_text(s_backflush_hint, backflush_hint);
 
   if (state.setup_mode) {
