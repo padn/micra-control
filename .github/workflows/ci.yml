@@ -30,3 +30,4 @@ jobs:
           esp_idf_version: v6.1.1
           target: esp32s3
           path: .
+          command: git config --global core.autocrlf true && idf.py build
