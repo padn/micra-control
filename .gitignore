@@ -1,0 +1,27 @@
+# ESP-IDF generated output and machine-local configuration.
+/build/
+/managed_components/
+/sdkconfig
+/sdkconfig.old
+
+# Keep per-device and legacy local configuration out of Git.
+/local-config/
+
+# Local credentials and per-installation configuration.
+**/.env
+**/.env.*
+!**/.env.example
+**/config.local.*
+**/credentials.local.*
+**/secrets.local.*
+bridge/installation_key.json
+
+# Python environments and caches.
+bridge/.venv/
+bridge/__pycache__/
+__pycache__/
+*.py[cod]
+
+# Editor and operating-system files.
+.DS_Store
+Thumbs.db

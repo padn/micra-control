@@ -1,0 +1,58 @@
+# Micra Control
+
+ESP-IDF firmware for controlling a La Marzocco Linea Micra from an
+ESP32-S3 CrowPanel with a 1.28-inch round display. Home Assistant provides
+machine state and control over a persistent WebSocket connection.
+
+## Setup
+
+On first boot, the panel starts a WPA2-protected setup access point and shows
+its name and password on the Info page. Connect to it and visit
+`http://192.168.4.1`.
+
+Configure Wi-Fi and, optionally, the Home Assistant URL and long-lived access
+token. The setup page also accepts entity IDs for the machine power switch,
+coffee target, steam-boiler switch, steam-level selector, brewing sensor,
+brew-start time, boiler-ready time, water-tank sensor, backflush sensor, and
+backflush button. These are stored in the device's NVS settings, not compiled
+into the firmware or kept in this repository. Blank password, token, or entity
+fields preserve previously saved values.
+
+To reopen setup on a configured panel, hold the panel button while powering
+it on. Existing settings from older firmware versions are preserved; enter
+entity IDs once after upgrading from firmware that predates entity settings.
+Without Home Assistant settings the panel runs in demo mode. If credentials
+are present but entity IDs are missing, the Info page reports incomplete
+configuration.
+
+The interface has Home, Steam, and Info pages, with coffee-temperature and
+steam-level controls, power and steam-boiler toggles, shot timing, and machine
+status. Targets display immediately while Home Assistant applies changes;
+failed, disconnected, or unconfirmed requests revert to the last reported
+state.
+
+## Build and flash
+
+Use ESP-IDF 6.1.1 with the ESP32-S3 target installed. From the repository root
+in an ESP-IDF PowerShell environment:
+
+```powershell
+idf.py set-target esp32s3
+idf.py build
+idf.py -p COM3 flash monitor
+```
+
+Replace `COM3` with the panel's current serial port. The first build needs
+network access to download the pinned component dependencies.
+
+The partition table reserves two OTA application slots, but OTA updates are
+not implemented.
+
+## Security
+
+Device credentials and Home Assistant entity IDs belong in the panel's NVS
+settings, not in source files or commits. The setup portal uses plain HTTP and
+the current firmware stores settings without flash encryption; configure it
+only on a trusted local network and protect physical access to the device.
+Build output, downloaded ESP-IDF components, local SDK configuration, and any
+remaining private legacy configuration are excluded by `.gitignore`.
