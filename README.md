@@ -58,6 +58,11 @@ commands from the Command Palette to set the target to `esp32s3`, build, select
 the panel's serial port, flash, and start the monitor. The workspace points C/C++
 IntelliSense at the generated `build/compile_commands.json`.
 
+GitHub Actions runs native controller-state tests and an ESP32-S3 firmware
+build with ESP-IDF 6.1.1 on pushes and pull requests. See the
+[CI workflow](.github/workflows/ci.yml) and
+[controller-state tests](tests/controller_state_test.cpp).
+
 The partition table reserves two OTA application slots, but OTA updates are
 not implemented.
 
