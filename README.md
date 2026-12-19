@@ -45,6 +45,15 @@ idf.py -p COM3 flash monitor
 Replace `COM3` with the panel's current serial port. The first build needs
 network access to download the pinned component dependencies.
 
+### VS Code
+
+Open the repository root in VS Code and install the recommended ESP-IDF and
+C/C++ extensions when prompted. Configure the Espressif extension to use the
+existing ESP-IDF 6.1.1 installation and its matching tools. Use the ESP-IDF
+commands from the Command Palette to set the target to `esp32s3`, build, select
+the panel's serial port, flash, and start the monitor. The workspace points C/C++
+IntelliSense at the generated `build/compile_commands.json`.
+
 The partition table reserves two OTA application slots, but OTA updates are
 not implemented.
 
