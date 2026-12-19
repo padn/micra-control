@@ -19,6 +19,15 @@ enum class ControllerStatus : uint8_t {
   Count,
 };
 
+enum class ControllerBackflushEvent : uint8_t {
+  CommandQueued,
+  CommandAccepted,
+  CommandFailed,
+  CommandCancelled,
+  CycleActive,
+  CycleInactive,
+};
+
 struct ControllerState {
   ControllerPage page;
   ControllerStatus status;
@@ -58,4 +67,10 @@ void controller_state_previous_page(ControllerState &state);
 void controller_state_toggle_power(ControllerState &state, int64_t now_ms);
 void controller_state_toggle_steam(ControllerState &state);
 void controller_state_update(ControllerState &state, int64_t now_ms);
+bool controller_state_can_start_backflush(const ControllerState &state);
+void controller_state_apply_backflush_event(
+    ControllerState &state, ControllerBackflushEvent event);
+bool controller_state_backflush_timed_out(ControllerState &state,
+                                          int64_t now_ms,
+                                          int64_t pending_until_ms);
 const char *controller_status_text(ControllerStatus status);

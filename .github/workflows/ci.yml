@@ -13,12 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build and run controller state tests
+      - name: Build and run native tests
         run: |
-          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
-            -Imain main/controller_state.cpp tests/controller_state_test.cpp \
-            -o /tmp/controller_state_test
-          /tmp/controller_state_test
+          cmake -S tests -B build/native-tests
+          cmake --build build/native-tests --parallel
+          ctest --test-dir build/native-tests --output-on-failure
 
   firmware-build:
     runs-on: ubuntu-latest

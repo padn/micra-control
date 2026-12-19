@@ -109,6 +109,56 @@ void controller_state_update(ControllerState &state, int64_t now_ms) {
   }
 }
 
+bool controller_state_can_start_backflush(const ControllerState &state) {
+  return !state.demo_mode && state.ha_connected && !state.backflush_active &&
+         !state.backflush_pending;
+}
+
+void controller_state_apply_backflush_event(
+    ControllerState &state, ControllerBackflushEvent event) {
+  switch (event) {
+    case ControllerBackflushEvent::CommandQueued:
+      if (controller_state_can_start_backflush(state)) {
+        state.backflush_pending = true;
+        state.backflush_command_accepted = false;
+        state.backflush_command_failed = false;
+      }
+      break;
+    case ControllerBackflushEvent::CommandAccepted:
+      if (state.backflush_pending) {
+        state.backflush_command_accepted = true;
+      }
+      break;
+    case ControllerBackflushEvent::CommandFailed:
+      state.backflush_pending = false;
+      state.backflush_command_accepted = false;
+      state.backflush_command_failed = true;
+      break;
+    case ControllerBackflushEvent::CommandCancelled:
+      state.backflush_pending = false;
+      state.backflush_command_accepted = false;
+      break;
+    case ControllerBackflushEvent::CycleActive:
+      state.backflush_active = true;
+      state.backflush_pending = false;
+      state.backflush_command_accepted = false;
+      state.backflush_command_failed = false;
+      break;
+    case ControllerBackflushEvent::CycleInactive:
+      state.backflush_active = false;
+      break;
+  }
+}
+
+bool controller_state_backflush_timed_out(ControllerState &state,
+                                          int64_t now_ms,
+                                          int64_t pending_until_ms) {
+  if (!state.backflush_pending || now_ms < pending_until_ms) return false;
+  controller_state_apply_backflush_event(
+      state, ControllerBackflushEvent::CommandFailed);
+  return true;
+}
+
 const char *controller_status_text(ControllerStatus status) {
   switch (status) {
     case ControllerStatus::Ready:
