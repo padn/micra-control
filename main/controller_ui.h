@@ -8,6 +8,7 @@ enum class ControllerUiAction {
   PreviousPage,
   TogglePower,
   ToggleSteam,
+  StartBackflush,
 };
 
 using ControllerUiActionHandler = void (*)(ControllerUiAction action, void *context);

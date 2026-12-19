@@ -25,11 +25,13 @@ Without Home Assistant settings the panel runs in demo mode. If credentials
 are present but entity IDs are missing, the Info page reports incomplete
 configuration.
 
-The interface has Home, Steam, and Info pages, with coffee-temperature and
-steam-level controls, power and steam-boiler toggles, shot timing, and machine
-status. Targets display immediately while Home Assistant applies changes;
-failed, disconnected, or unconfirmed requests revert to the last reported
-state.
+The interface has Home, Steam, Backflush, and Info pages, with
+coffee-temperature and steam-level controls, power and steam-boiler toggles,
+shot timing, and machine status. Start a backflush from its screen by tapping
+the button or long-pressing the panel button; the control is unavailable while
+disconnected or while a backflush is active. Targets display immediately while
+Home Assistant applies changes; failed, disconnected, or unconfirmed requests
+revert to the last reported state.
 
 ## Build and flash
 

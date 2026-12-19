@@ -32,6 +32,10 @@ lv_obj_t *s_steam_level;
 lv_obj_t *s_steam_caption;
 lv_obj_t *s_steam_chip;
 lv_obj_t *s_steam_chip_label;
+lv_obj_t *s_backflush_status;
+lv_obj_t *s_backflush_button;
+lv_obj_t *s_backflush_button_label;
+lv_obj_t *s_backflush_hint;
 lv_obj_t *s_info_label;
 ControllerPage s_current_page = ControllerPage::Count;
 ControllerUiActionHandler s_action_handler;
@@ -112,6 +116,10 @@ void on_power_pill(lv_event_t *) {
 
 void on_steam_chip(lv_event_t *) {
   emit_action(ControllerUiAction::ToggleSteam);
+}
+
+void on_backflush_button(lv_event_t *) {
+  emit_action(ControllerUiAction::StartBackflush);
 }
 
 void on_gesture(lv_event_t *) {
@@ -204,6 +212,44 @@ esp_err_t build_ui() {
   lv_obj_set_style_text_letter_space(s_steam_chip_label, 1, 0);
   lv_obj_center(s_steam_chip_label);
 
+  const int backflush_page = static_cast<int>(ControllerPage::Backflush);
+  lv_obj_t *backflush_title = make_label(
+      s_pages[backflush_page], &lv_font_montserrat_14, kText,
+      LV_ALIGN_CENTER, 0, -66);
+  s_backflush_status = make_label(s_pages[backflush_page],
+                                  &lv_font_montserrat_14, kMuted,
+                                  LV_ALIGN_CENTER, 0, -34);
+  s_backflush_button = lv_obj_create(s_pages[backflush_page]);
+  s_backflush_hint = make_label(s_pages[backflush_page],
+                                &lv_font_montserrat_14, kMuted,
+                                LV_ALIGN_CENTER, 0, 67);
+  if (backflush_title == nullptr || s_backflush_status == nullptr ||
+      s_backflush_button == nullptr || s_backflush_hint == nullptr) {
+    return ESP_ERR_NO_MEM;
+  }
+  lv_label_set_text(backflush_title, "BACKFLUSH");
+  lv_obj_set_size(s_backflush_button, 148, 48);
+  lv_obj_align(s_backflush_button, LV_ALIGN_CENTER, 0, 17);
+  lv_obj_set_style_bg_opa(s_backflush_button, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(s_backflush_button, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_border_width(s_backflush_button, 1, 0);
+  lv_obj_set_style_pad_all(s_backflush_button, 0, 0);
+  lv_obj_set_scrollable(s_backflush_button, false);
+  lv_obj_set_clickable(s_backflush_button, true);
+  lv_obj_add_event_cb(s_backflush_button, on_backflush_button,
+                      LV_EVENT_CLICKED, nullptr);
+  s_backflush_button_label = lv_label_create(s_backflush_button);
+  if (s_backflush_button_label == nullptr) {
+    return ESP_ERR_NO_MEM;
+  }
+  lv_obj_set_style_text_font(s_backflush_button_label,
+                             &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_letter_space(s_backflush_button_label, 1, 0);
+  lv_obj_center(s_backflush_button_label);
+  lv_obj_set_width(s_backflush_hint, 220);
+  lv_label_set_long_mode(s_backflush_hint, LV_LABEL_LONG_WRAP);
+  lv_label_set_text(s_backflush_hint, "TAP TO START");
+
   s_info_label = make_label(s_pages[static_cast<int>(ControllerPage::Info)],
                             &lv_font_montserrat_14, 0xFFFFFF,
                             LV_ALIGN_CENTER, 0, 0);
@@ -221,7 +267,8 @@ esp_err_t build_ui() {
     lv_obj_set_style_radius(s_dots[i], LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(s_dots[i], 0, 0);
     lv_obj_set_clickable(s_dots[i], false);
-    lv_obj_align(s_dots[i], LV_ALIGN_BOTTOM_MID, (i - 1) * 14, -12);
+    lv_obj_align(s_dots[i], LV_ALIGN_BOTTOM_MID,
+                 (2 * i - (kPageCount - 1)) * 7, -12);
   }
 
   show_page(ControllerPage::Home);
@@ -311,6 +358,39 @@ void controller_ui_render(const ControllerState &state, int64_t now_ms) {
   lv_obj_set_style_text_color(s_steam_chip_label,
                               lv_color_hex(state.steam_on ? kBackground : kText), 0);
   lv_label_set_text(s_steam_chip_label, state.steam_on ? "STEAM ON" : "STEAM OFF");
+
+  const bool backflush_active = state.ha_connected && state.backflush_active;
+  const bool backflush_available =
+      !state.demo_mode && state.ha_connected && !backflush_active;
+  lv_label_set_text(s_backflush_status,
+                    state.demo_mode ? "CONFIGURE HOME ASSISTANT"
+                    : !state.ha_connected ? "HOME ASSISTANT OFFLINE"
+                    : backflush_active ? "CYCLE ACTIVE"
+                                       : "MACHINE READY");
+  lv_label_set_text(s_backflush_button_label,
+                    backflush_active ? "RUNNING" : "START FLUSH");
+  lv_obj_set_style_bg_color(s_backflush_button,
+                            lv_color_hex(backflush_available ? kAmber : kTrack),
+                            0);
+  lv_obj_set_style_border_color(
+      s_backflush_button,
+      lv_color_hex(backflush_available ? kAmber : kMuted), 0);
+  lv_obj_set_style_text_color(
+      s_backflush_button_label,
+      lv_color_hex(backflush_available ? kBackground : kMuted), 0);
+  lv_obj_set_style_text_color(
+      s_backflush_status,
+      lv_color_hex(backflush_active ? kReadyColor
+                     : state.ha_connected ? kSoft
+                                          : kOfflineColor),
+      0);
+  const char *backflush_hint =
+      state.demo_mode ? "CONFIGURE HOME ASSISTANT"
+      : backflush_active ? "WAIT FOR CYCLE TO FINISH"
+      : state.ha_connected && state.error[0] != '\0' ? state.error
+      : state.ha_connected ? "TAP TO START"
+                           : "CONNECT TO START";
+  lv_label_set_text(s_backflush_hint, backflush_hint);
 
   if (state.setup_mode) {
     snprintf(text, sizeof(text),

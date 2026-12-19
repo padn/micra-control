@@ -5,6 +5,7 @@
 enum class ControllerPage : uint8_t {
   Home,
   Steam,
+  Backflush,
   Info,
   Count,
 };

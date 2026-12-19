@@ -1,4 +1,6 @@
 {
     "idf.currentSetup": "D:\\esp\\v6.1.1\\esp-idf",
-    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json"
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+    "idf.flashType": "UART",
+    "idf.port": "COM3"
 }

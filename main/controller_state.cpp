@@ -54,6 +54,7 @@ void controller_state_rotate(ControllerState &state, int32_t steps) {
       break;
     }
     case ControllerPage::Info:
+    case ControllerPage::Backflush:
     case ControllerPage::Count:
       break;
   }

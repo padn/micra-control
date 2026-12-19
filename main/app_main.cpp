@@ -372,6 +372,13 @@ void toggle_steam(ControllerState *state, int64_t now_ms) {
   }
 }
 
+void start_backflush(ControllerState *state) {
+  if (state->demo_mode || !state->ha_connected || state->backflush_active) {
+    return;
+  }
+  enqueue_command(HaCommandType::StartBackflush, 0.0f, nullptr);
+}
+
 void clear_pending_controls(ControllerState *state,
                             const HaMachineSnapshot *snapshot) {
   if (snapshot != nullptr) {
@@ -599,6 +606,8 @@ void handle_input() {
       toggle_power(&s_controller_state, now_ms);
     } else if (s_controller_state.page == ControllerPage::Steam) {
       toggle_steam(&s_controller_state, now_ms);
+    } else if (s_controller_state.page == ControllerPage::Backflush) {
+      start_backflush(&s_controller_state);
     }
   }
 }
@@ -618,6 +627,9 @@ void handle_ui_action(ControllerUiAction action, void *context) {
       break;
     case ControllerUiAction::ToggleSteam:
       toggle_steam(state, now_ms);
+      break;
+    case ControllerUiAction::StartBackflush:
+      start_backflush(state);
       break;
   }
 }
