@@ -26,6 +26,7 @@ void controller_state_init(ControllerState &state) {
   state.error[0] = '\0';
   state.setup_mode = false;
   state.setup_ssid[0] = '\0';
+  state.setup_password[0] = '\0';
 }
 
 void controller_state_rotate(ControllerState &state, int32_t steps) {

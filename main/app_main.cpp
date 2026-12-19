@@ -719,11 +719,17 @@ extern "C" void app_main() {
                           panel_input_button_is_pressed();
   if (setup_mode) {
     char setup_ssid[sizeof(s_controller_state.setup_ssid)] = {};
+    char setup_password[sizeof(s_controller_state.setup_password)] = {};
     ESP_ERROR_CHECK(
-        setup_portal_start(&s_device_settings, setup_ssid, sizeof(setup_ssid)));
+        setup_portal_start(&s_device_settings, setup_ssid, sizeof(setup_ssid),
+                           setup_password, sizeof(setup_password)));
     s_controller_state.setup_mode = true;
+    s_controller_state.page = ControllerPage::Info;
     std::snprintf(s_controller_state.setup_ssid,
                   sizeof(s_controller_state.setup_ssid), "%s", setup_ssid);
+    std::snprintf(s_controller_state.setup_password,
+                  sizeof(s_controller_state.setup_password), "%s",
+                  setup_password);
   } else {
     const bool ha_configured =
         s_device_settings.home_assistant_url[0] != '\0' &&

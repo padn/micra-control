@@ -8,6 +8,7 @@
 #include "esp_http_server.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -15,8 +16,10 @@
 namespace {
 
 constexpr char kTag[] = "setup_portal";
+constexpr char kApPasswordAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+constexpr size_t kApPasswordLength = 12;
 constexpr size_t kFormBodyCapacity = 4096;
-constexpr size_t kEscapedValueCapacity = 6 * 513 + 1;
+constexpr size_t kEscapedValueCapacity = 6 * 129 + 1;
 constexpr char kFormStartHtml[] =
     "<!doctype html><html lang=\"en\"><meta name=\"viewport\" "
     "content=\"width=device-width,initial-scale=1\"><title>Pacamara setup</title>"
@@ -24,10 +27,17 @@ constexpr char kFormStartHtml[] =
     "label{display:block;margin:1rem 0 .25rem}input{box-sizing:border-box;width:100%;"
     "padding:.7rem}button{margin-top:1.5rem;padding:.8rem 1.2rem}</style>"
     "<h1>Pacamara setup</h1><p>Enter your Wi-Fi and Home Assistant settings. "
-    "Passwords and tokens are masked; leave them unchanged to keep saved values.</p>"
+    "Password and token fields are not prefilled; leave them blank to keep saved values.</p>"
     "<p>Use an http:// Home Assistant URL. Settings are stored in device "
     "flash without encryption.</p>"
     "<form method=\"post\" action=\"/save\">";
+constexpr char kSecretFieldsHtml[] =
+    "<label>Wi-Fi password</label><input name=\"wifi_password\" type=\"password\" "
+    "maxlength=\"64\" autocomplete=\"new-password\" "
+    "placeholder=\"Leave blank to keep saved password\">"
+    "<label>Long-lived access token</label><input name=\"ha_token\" type=\"password\" "
+    "maxlength=\"512\" autocomplete=\"new-password\" "
+    "placeholder=\"Leave blank to keep saved token\">";
 constexpr char kEntityFieldsHeading[] = "<h2>Home Assistant entity IDs</h2>";
 constexpr char kFormEndHtml[] =
     "<button type=\"submit\">Save and restart</button></form></html>";
@@ -252,15 +262,7 @@ esp_err_t root_handler(httpd_req_t *request) {
                                "maxlength=\"32\" required autocomplete=\"off\"",
                                s_current_settings.wifi_ssid);
   if (error != ESP_OK) return error;
-  error = send_prefilled_input(
-      request, "Wi-Fi password", "wifi_password",
-      "type=\"password\" maxlength=\"64\" autocomplete=\"new-password\"",
-      s_current_settings.wifi_password);
-  if (error != ESP_OK) return error;
-  error = send_prefilled_input(
-      request, "Long-lived access token", "ha_token",
-      "type=\"password\" maxlength=\"512\" autocomplete=\"new-password\"",
-      s_current_settings.home_assistant_token);
+  error = send_html_chunk(request, kSecretFieldsHtml);
   if (error != ESP_OK) return error;
   error = send_prefilled_input(
       request, "Home Assistant URL (http://)", "ha_url",
@@ -354,8 +356,10 @@ esp_err_t save_handler(httpd_req_t *request) {
 }  // namespace
 
 esp_err_t setup_portal_start(const DeviceSettings *settings,
-                             char *ssid, size_t ssid_capacity) {
-  if (settings == nullptr || ssid == nullptr || ssid_capacity < 24) {
+                             char *ssid, size_t ssid_capacity,
+                             char *password, size_t password_capacity) {
+  if (settings == nullptr || ssid == nullptr || password == nullptr ||
+      ssid_capacity < 24 || password_capacity <= kApPasswordLength) {
     return ESP_ERR_INVALID_ARG;
   }
 
@@ -368,6 +372,12 @@ esp_err_t setup_portal_start(const DeviceSettings *settings,
     return ESP_ERR_INVALID_SIZE;
   }
 
+  for (size_t i = 0; i < kApPasswordLength; ++i) {
+    password[i] = kApPasswordAlphabet[
+        esp_random() % (sizeof(kApPasswordAlphabet) - 1)];
+  }
+  password[kApPasswordLength] = '\0';
+
   ESP_RETURN_ON_ERROR(esp_netif_init(), kTag, "initialize network interface");
   ESP_RETURN_ON_ERROR(esp_event_loop_create_default(), kTag, "create event loop");
   if (esp_netif_create_default_wifi_ap() == nullptr) {
@@ -378,10 +388,11 @@ esp_err_t setup_portal_start(const DeviceSettings *settings,
 
   wifi_config_t ap_config{};
   std::memcpy(ap_config.ap.ssid, ssid, static_cast<size_t>(ssid_length));
+  std::memcpy(ap_config.ap.password, password, kApPasswordLength);
   ap_config.ap.ssid_len = static_cast<uint8_t>(ssid_length);
   ap_config.ap.channel = 1;
   ap_config.ap.max_connection = 2;
-  ap_config.ap.authmode = WIFI_AUTH_OPEN;
+  ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
   ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), kTag, "set AP mode");
   ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &ap_config), kTag,
                       "configure setup AP");

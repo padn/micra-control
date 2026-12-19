@@ -45,6 +45,7 @@ struct ControllerState {
   char error[48];
   bool setup_mode;
   char setup_ssid[24];
+  char setup_password[16];
 };
 
 void controller_state_init(ControllerState &state);

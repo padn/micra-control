@@ -6,17 +6,18 @@ machine state and control over a persistent WebSocket connection.
 
 ## Setup
 
-On first boot, the panel starts an open setup access point and shows its name
-on the Info page. Connect to it and visit `http://192.168.4.1`.
+On first boot, the panel starts a WPA2-protected setup access point and shows a
+Wi-Fi QR code on the Info page. Scan it to connect, then visit
+`http://192.168.4.1`.
 
 Configure Wi-Fi and, optionally, the Home Assistant URL and long-lived access
 token. The setup page also accepts entity IDs for the machine power switch,
 coffee target, steam-boiler switch, steam-level selector, brewing sensor,
 brew-start time, boiler-ready time, water-tank sensor, backflush sensor, and
 backflush button. These are stored in the device's NVS settings, not compiled
-into the firmware or kept in this repository. Saved Wi-Fi and Home Assistant
-settings and entity IDs appear in the form. Password and token values are
-visually masked; leaving them unchanged preserves the saved values.
+into the firmware or kept in this repository. Saved SSID, Home Assistant URL,
+and entity IDs appear in the form. Password and token values are never
+prefilled; leaving those fields blank preserves the saved values.
 
 To reopen setup on a configured panel, hold the panel button while powering
 it on. Existing settings from older firmware versions are preserved; enter
@@ -62,10 +63,11 @@ not implemented.
 ## Security
 
 Device credentials and Home Assistant entity IDs belong in the panel's NVS
-settings, not in source files or commits. The setup access point is open, the
-portal uses plain HTTP, and the current firmware stores settings without flash
-encryption. Anyone in range can connect to the portal and view or change its
-settings; masked passwords and tokens are visible in page source and unencrypted
-network traffic. Use setup only in a trusted, physically controlled location.
+settings, not in source files or commits. The setup access point uses a
+temporary WPA2 password encoded in the on-screen QR code. Anyone who can see
+the code or has physical access can connect to the portal and view or change
+settings. The portal uses plain HTTP, and the current firmware stores settings
+without flash encryption. Use setup only in a trusted, physically controlled
+location.
 Build output, downloaded ESP-IDF components, local SDK configuration, and any
 remaining private legacy configuration are excluded by `.gitignore`.

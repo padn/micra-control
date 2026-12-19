@@ -1,5 +1,6 @@
 #include "controller_ui.h"
 
+#include <cstring>
 #include <stdio.h>
 
 #include "lvgl.h"
@@ -37,6 +38,11 @@ lv_obj_t *s_backflush_button;
 lv_obj_t *s_backflush_button_label;
 lv_obj_t *s_backflush_hint;
 lv_obj_t *s_info_label;
+lv_obj_t *s_setup_qr;
+lv_obj_t *s_setup_qr_title;
+lv_obj_t *s_setup_qr_address;
+bool s_setup_qr_attempted;
+bool s_setup_qr_ready;
 ControllerPage s_current_page = ControllerPage::Count;
 ControllerUiActionHandler s_action_handler;
 void *s_action_context;
@@ -259,6 +265,27 @@ esp_err_t build_ui() {
   lv_obj_set_width(s_info_label, 210);
   lv_obj_set_style_text_line_space(s_info_label, 8, 0);
 
+  const int info_page = static_cast<int>(ControllerPage::Info);
+  s_setup_qr = lv_qrcode_create(s_pages[info_page]);
+  s_setup_qr_title = make_label(s_pages[info_page], &lv_font_montserrat_12,
+                                kText, LV_ALIGN_CENTER, 0, -104);
+  s_setup_qr_address = make_label(s_pages[info_page], &lv_font_montserrat_14,
+                                  kSoft, LV_ALIGN_CENTER, 0, 92);
+  if (s_setup_qr == nullptr || s_setup_qr_title == nullptr ||
+      s_setup_qr_address == nullptr) {
+    return ESP_ERR_NO_MEM;
+  }
+  lv_qrcode_set_size(s_setup_qr, 168);
+  lv_qrcode_set_dark_color(s_setup_qr, lv_color_hex(0x000000));
+  lv_qrcode_set_light_color(s_setup_qr, lv_color_hex(0xFFFFFF));
+  lv_qrcode_set_quiet_zone(s_setup_qr, true);
+  lv_obj_align(s_setup_qr, LV_ALIGN_CENTER, 0, -6);
+  lv_label_set_text(s_setup_qr_title, "SCAN TO JOIN WI-FI");
+  lv_label_set_text(s_setup_qr_address, "192.168.4.1");
+  lv_obj_set_hidden(s_setup_qr, true);
+  lv_obj_set_hidden(s_setup_qr_title, true);
+  lv_obj_set_hidden(s_setup_qr_address, true);
+
   for (int i = 0; i < kPageCount; ++i) {
     s_dots[i] = lv_obj_create(lv_layer_top());
     if (s_dots[i] == nullptr) {
@@ -393,10 +420,37 @@ void controller_ui_render(const ControllerState &state, int64_t now_ms) {
   lv_label_set_text(s_backflush_hint, backflush_hint);
 
   if (state.setup_mode) {
-    snprintf(text, sizeof(text),
-             "Wi-Fi setup\n%s\nOpen network\n192.168.4.1",
-             state.setup_ssid);
+    if (!s_setup_qr_attempted) {
+      s_setup_qr_attempted = true;
+      char wifi_payload[96];
+      const int payload_length =
+          snprintf(wifi_payload, sizeof(wifi_payload),
+                   "WIFI:T:WPA;S:%s;P:%s;;",
+                   state.setup_ssid, state.setup_password);
+      if (payload_length > 0 &&
+          static_cast<size_t>(payload_length) < sizeof(wifi_payload) &&
+          lv_qrcode_update(s_setup_qr, wifi_payload,
+                           static_cast<uint32_t>(payload_length)) ==
+              LV_RESULT_OK) {
+        s_setup_qr_ready = true;
+      }
+    }
+
+    lv_obj_set_hidden(s_info_label, s_setup_qr_ready);
+    lv_obj_set_hidden(s_setup_qr, !s_setup_qr_ready);
+    lv_obj_set_hidden(s_setup_qr_title, !s_setup_qr_ready);
+    lv_obj_set_hidden(s_setup_qr_address, !s_setup_qr_ready);
+    if (!s_setup_qr_ready) {
+      snprintf(text, sizeof(text),
+               "Wi-Fi setup\n%s\nPass: %s\n192.168.4.1",
+               state.setup_ssid, state.setup_password);
+      lv_label_set_text(s_info_label, text);
+    }
   } else if (!state.demo_mode) {
+    lv_obj_set_hidden(s_info_label, false);
+    lv_obj_set_hidden(s_setup_qr, true);
+    lv_obj_set_hidden(s_setup_qr_title, true);
+    lv_obj_set_hidden(s_setup_qr_address, true);
     snprintf(text, sizeof(text),
              "Linea Micra\nWi-Fi %s  HA %s\nTank %s  Flush %s\n%s",
              state.wifi_connected ? "online" : "offline",
@@ -408,6 +462,10 @@ void controller_ui_render(const ControllerState &state, int64_t now_ms) {
              state.error[0] == '\0' ? controller_status_text(state.status)
                                     : state.error);
   } else {
+    lv_obj_set_hidden(s_info_label, false);
+    lv_obj_set_hidden(s_setup_qr, true);
+    lv_obj_set_hidden(s_setup_qr_title, true);
+    lv_obj_set_hidden(s_setup_qr_address, true);
     snprintf(text, sizeof(text),
              "Linea Micra\nSample state only\nWi-Fi %s\n"
              "HA API  not configured\nMachine  %s",
