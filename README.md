@@ -65,7 +65,8 @@ firmware dependency. Run the tests with `cmake -S tests -B build/native-tests`,
 `cmake --build build/native-tests`, and
 `ctest --test-dir build/native-tests --output-on-failure`. See the
 [CI workflow](.github/workflows/ci.yml) and
-[native tests](tests/controller_state_test.cpp).
+[controller-state tests](tests/controller_state_test.cpp) and
+[setup-form tests](tests/setup_form_test.cpp).
 
 The partition table reserves two OTA application slots, but OTA updates are
 not implemented.
