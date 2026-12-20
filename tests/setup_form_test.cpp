@@ -1,6 +1,7 @@
 #include "setup_form.h"
 
 #include <cstring>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -26,4 +27,32 @@ TEST(SetupForm, DecodesNewSecretsAndRejectsBadEncoding) {
   EXPECT_STREQ(settings.home_assistant_token, "token+value");
 
   EXPECT_FALSE(setup_form_parse("ha_token=%XZ", &settings));
+}
+
+TEST(SetupForm, RejectsMalformedAndUnsafeEncoding) {
+  DeviceSettings settings{};
+
+  EXPECT_FALSE(setup_form_parse("wifi_ssid", &settings));
+  EXPECT_FALSE(setup_form_parse("wifi_ssid=%", &settings));
+  EXPECT_FALSE(setup_form_parse("wifi_ssid=%0", &settings));
+  EXPECT_FALSE(setup_form_parse("wifi_ssid=%00", &settings));
+  EXPECT_FALSE(setup_form_parse("wifi_ssid=%1F", &settings));
+}
+
+TEST(SetupForm, EnforcesFieldCapacityAndIgnoresUnknownFields) {
+  DeviceSettings settings{};
+  const std::string valid_ssid = "wifi_ssid=" + std::string(32, 'x');
+  const std::string oversized_ssid = "wifi_ssid=" + std::string(33, 'x');
+
+  ASSERT_TRUE(setup_form_parse("other_field=ignored", &settings));
+  ASSERT_TRUE(setup_form_parse(valid_ssid.c_str(), &settings));
+  EXPECT_EQ(std::strlen(settings.wifi_ssid), 32U);
+  EXPECT_FALSE(setup_form_parse(oversized_ssid.c_str(), &settings));
+}
+
+TEST(SetupForm, RejectsNullArguments) {
+  DeviceSettings settings{};
+
+  EXPECT_FALSE(setup_form_parse(nullptr, &settings));
+  EXPECT_FALSE(setup_form_parse("", nullptr));
 }

@@ -16,6 +16,24 @@ TEST(ControllerState, PageNavigationWraps) {
   EXPECT_EQ(state.page, ControllerPage::Backflush);
 }
 
+TEST(ControllerState, SteamToggleAndStatusText) {
+  ControllerState state{};
+  controller_state_init(state);
+
+  EXPECT_FALSE(state.steam_on);
+  controller_state_toggle_steam(state);
+  EXPECT_TRUE(state.steam_on);
+  controller_state_toggle_steam(state);
+  EXPECT_FALSE(state.steam_on);
+
+  EXPECT_STREQ(controller_status_text(ControllerStatus::Offline), "OFFLINE");
+  EXPECT_STREQ(controller_status_text(ControllerStatus::Standby), "STANDBY");
+  EXPECT_STREQ(controller_status_text(ControllerStatus::Heating), "HEATING");
+  EXPECT_STREQ(controller_status_text(ControllerStatus::Ready), "READY");
+  EXPECT_STREQ(controller_status_text(ControllerStatus::Brewing), "BREWING");
+  EXPECT_STREQ(controller_status_text(ControllerStatus::Count), "OFFLINE");
+}
+
 TEST(ControllerState, AdjustmentsClampAndIgnoreOtherPages) {
   ControllerState state{};
   controller_state_init(state);

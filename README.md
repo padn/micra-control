@@ -58,15 +58,18 @@ commands from the Command Palette to set the target to `esp32s3`, build, select
 the panel's serial port, flash, and start the monitor. The workspace points C/C++
 IntelliSense at the generated `build/compile_commands.json`.
 
-GitHub Actions runs GoogleTest-based native controller and setup-form tests and
-an ESP32-S3 firmware build with ESP-IDF 6.1.1 on pushes and pull requests.
+GitHub Actions runs GoogleTest-based native controller, setup-form, settings
+validation, and Home Assistant protocol tests, plus an ESP32-S3 firmware build
+with ESP-IDF 6.1.1 on pushes and pull requests.
 GoogleTest is fetched only by the host test project; it is not an ESP-IDF
 firmware dependency. Run the tests with `cmake -S tests -B build/native-tests`,
 `cmake --build build/native-tests`, and
 `ctest --test-dir build/native-tests --output-on-failure`. See the
 [CI workflow](.github/workflows/ci.yml) and
 [controller-state tests](tests/controller_state_test.cpp) and
-[setup-form tests](tests/setup_form_test.cpp).
+[setup-form tests](tests/setup_form_test.cpp),
+[settings-validation tests](tests/device_settings_validation_test.cpp), and
+[Home Assistant protocol tests](tests/ha_protocol_test.cpp).
 
 The partition table reserves two OTA application slots, but OTA updates are
 not implemented.
