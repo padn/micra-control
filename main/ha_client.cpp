@@ -39,16 +39,7 @@ struct ClientContext {
   size_t rx_frame_received;
   size_t rx_message_length;
   bool rx_is_text;
-  bool power_seen;
-  bool coffee_target_seen;
-  bool steam_boiler_seen;
-  bool steam_level_seen;
-  bool brewing_seen;
-  bool brewing;
-  bool brew_start_seen;
-  double brew_start_epoch;
-  bool ready_time_seen;
-  double ready_epoch;
+  HaEntityTracker entity_tracker;
   bool subscription_ready;
   uint32_t subscription_id;
   HaMachineSnapshot latest_snapshot;
@@ -151,63 +142,6 @@ void clear_pending_commands() {
   portEXIT_CRITICAL(&s_pending_command_mux);
 }
 
-bool parse_switch_state(const char *state, bool *value) {
-  if (std::strcmp(state, "on") == 0) {
-    *value = true;
-    return true;
-  }
-  if (std::strcmp(state, "off") == 0) {
-    *value = false;
-    return true;
-  }
-  return false;
-}
-
-bool parse_timestamp(const char *value, double *epoch) {
-  int year, month, day, hour, minute, second;
-  if (std::sscanf(value, "%d-%d-%dT%d:%d:%d",
-                  &year, &month, &day, &hour, &minute, &second) != 6) {
-    return false;
-  }
-
-  struct tm parsed {};
-  parsed.tm_year = year - 1900;
-  parsed.tm_mon = month - 1;
-  parsed.tm_mday = day;
-  parsed.tm_hour = hour;
-  parsed.tm_min = minute;
-  parsed.tm_sec = second;
-  const time_t base = std::mktime(&parsed);
-  if (base == static_cast<time_t>(-1)) {
-    return false;
-  }
-
-  const char *zone = value + 19;
-  double fractional = 0;
-  if (*zone == '.') {
-    char *end = nullptr;
-    fractional = std::strtod(zone, &end);
-    if (end == zone) return false;
-    zone = end;
-  }
-
-  int offset_seconds = 0;
-  if (*zone == '+' || *zone == '-') {
-    const char sign = *zone++;
-    int offset_hours, offset_minutes;
-    if (std::sscanf(zone, "%d:%d", &offset_hours, &offset_minutes) != 2) {
-      return false;
-    }
-    offset_seconds = (offset_hours * 60 + offset_minutes) * 60;
-    if (sign == '-') offset_seconds = -offset_seconds;
-  } else if (*zone != 'Z' && *zone != 'z' && *zone != '\0') {
-    return false;
-  }
-
-  *epoch = static_cast<double>(base) - offset_seconds + fractional;
-  return true;
-}
-
 bool send_text(const char *payload, size_t length) {
   if (s_context.client == nullptr ||
       !esp_websocket_client_is_connected(s_context.client) ||
@@ -265,8 +199,10 @@ bool send_subscription() {
 
 void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
   const bool states_ready =
-      s_context.power_seen && s_context.coffee_target_seen &&
-      s_context.steam_boiler_seen && s_context.steam_level_seen;
+      s_context.entity_tracker.power_seen &&
+      s_context.entity_tracker.coffee_target_seen &&
+      s_context.entity_tracker.steam_boiler_seen &&
+      s_context.entity_tracker.steam_level_seen;
   const bool was_connected = snapshot->connected;
   snapshot->wifi_connected = s_wifi_connected.load();
   const bool session_ready = s_authenticated.load() &&
@@ -284,14 +220,16 @@ void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
     ESP_LOGI(kTag, "Home Assistant state synchronized");
   }
 
-  if (s_context.brewing_seen && s_context.brewing) {
+  if (s_context.entity_tracker.brewing_seen &&
+      s_context.entity_tracker.brewing) {
     snapshot->status = ControllerStatus::Brewing;
     snapshot->ready_at_ms = 0;
-    if (s_context.brew_start_seen &&
+    if (s_context.entity_tracker.brew_start_seen &&
         std::time(nullptr) > kClockReadyEpoch) {
       const double now_epoch = static_cast<double>(std::time(nullptr));
       snapshot->brew_seconds = static_cast<float>(
-          std::max(0.0, now_epoch - s_context.brew_start_epoch));
+          std::max(0.0, now_epoch -
+                            s_context.entity_tracker.brew_start_epoch));
     }
     return;
   }
@@ -304,10 +242,13 @@ void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
   }
 
   const time_t current_time = std::time(nullptr);
-  if (s_context.ready_time_seen && current_time > kClockReadyEpoch &&
-      s_context.ready_epoch > static_cast<double>(current_time)) {
+  if (s_context.entity_tracker.ready_time_seen &&
+      current_time > kClockReadyEpoch &&
+      s_context.entity_tracker.ready_epoch > static_cast<double>(current_time)) {
     const int64_t remaining_ms = static_cast<int64_t>(
-        (s_context.ready_epoch - static_cast<double>(current_time)) * 1000.0);
+        (s_context.entity_tracker.ready_epoch -
+         static_cast<double>(current_time)) *
+        1000.0);
     snapshot->status = ControllerStatus::Heating;
     snapshot->ready_at_ms = esp_timer_get_time() / 1000 + remaining_ms;
   } else {
@@ -318,67 +259,9 @@ void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
 
 bool apply_entity_state(const char *entity_id, const char *state,
                         HaMachineSnapshot *snapshot) {
-  if (std::strcmp(entity_id, s_context.settings->ha_power_entity) == 0) {
-    if (!parse_switch_state(state, &snapshot->power_on)) {
-      s_context.power_seen = false;
-      std::snprintf(snapshot->error, sizeof(snapshot->error),
-                    "HA power state unavailable");
-      return true;
-    }
-    s_context.power_seen = true;
-  } else if (std::strcmp(entity_id,
-                         s_context.settings->ha_coffee_target_entity) == 0) {
-    char *end = nullptr;
-    const float value = std::strtof(state, &end);
-    if (end == state || *end != '\0' || !std::isfinite(value) ||
-        value < 85.0f || value > 100.0f) {
-      s_context.coffee_target_seen = false;
-      std::snprintf(snapshot->error, sizeof(snapshot->error),
-                    "HA coffee target invalid");
-      return true;
-    }
-    snapshot->coffee_target_c = value;
-    s_context.coffee_target_seen = true;
-  } else if (std::strcmp(entity_id,
-                         s_context.settings->ha_steam_boiler_entity) == 0) {
-    if (!parse_switch_state(state, &snapshot->steam_on)) {
-      s_context.steam_boiler_seen = false;
-      std::snprintf(snapshot->error, sizeof(snapshot->error),
-                    "HA steam state unavailable");
-      return true;
-    }
-    s_context.steam_boiler_seen = true;
-  } else if (std::strcmp(entity_id,
-                         s_context.settings->ha_steam_level_entity) == 0) {
-    char *end = nullptr;
-    const long level = std::strtol(state, &end, 10);
-    if (end == state || *end != '\0' || level < 1 || level > 3) {
-      s_context.steam_level_seen = false;
-      std::snprintf(snapshot->error, sizeof(snapshot->error),
-                    "HA steam level invalid");
-      return true;
-    }
-    snapshot->steam_level = static_cast<int>(level);
-    s_context.steam_level_seen = true;
-  } else if (std::strcmp(entity_id, s_context.settings->ha_brewing_entity) == 0) {
-    s_context.brewing_seen = parse_switch_state(state, &s_context.brewing);
-    if (!s_context.brewing_seen) s_context.brewing = false;
-  } else if (std::strcmp(entity_id,
-                         s_context.settings->ha_brew_start_entity) == 0) {
-    s_context.brew_start_seen =
-        parse_timestamp(state, &s_context.brew_start_epoch);
-  } else if (std::strcmp(entity_id,
-                         s_context.settings->ha_ready_time_entity) == 0) {
-    s_context.ready_time_seen = parse_timestamp(state, &s_context.ready_epoch);
-  } else if (std::strcmp(entity_id, s_context.settings->ha_tank_entity) == 0) {
-    parse_switch_state(state, &snapshot->water_tank_empty);
-  } else if (std::strcmp(entity_id,
-                         s_context.settings->ha_backflush_entity) == 0) {
-    parse_switch_state(state, &snapshot->backflush_active);
-  } else {
-    return false;
-  }
-  return true;
+  return ha_protocol_apply_entity_state(*s_context.settings,
+                                        s_context.entity_tracker, *snapshot,
+                                        entity_id, state);
 }
 
 bool apply_entity_map(const cJSON *map, bool changed,
@@ -505,13 +388,7 @@ void reset_session_state(const char *message) {
   s_authenticated.store(false);
   s_ha_ready.store(false);
   clear_pending_commands();
-  s_context.power_seen = false;
-  s_context.coffee_target_seen = false;
-  s_context.steam_boiler_seen = false;
-  s_context.steam_level_seen = false;
-  s_context.brewing_seen = false;
-  s_context.brew_start_seen = false;
-  s_context.ready_time_seen = false;
+  s_context.entity_tracker = {};
   s_context.subscription_ready = false;
   s_context.subscription_id = 0;
 
