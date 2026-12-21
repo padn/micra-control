@@ -1,6 +1,7 @@
 #include <LovyanGFX.hpp>
 #include <lvgl.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -573,7 +574,12 @@ void apply_remote_snapshot(ControllerState *state,
   state->steam_level_pending =
       s_steam_commit_at_ms != 0 || s_steam_command_pending;
   if (remote_brewing) {
-    state->brew_seconds = snapshot.brew_seconds;
+    state->brew_seconds =
+        snapshot.brew_started_at_ms > 0
+            ? static_cast<float>(std::max<int64_t>(
+                  0, now_ms - snapshot.brew_started_at_ms)) /
+                  1000.0f
+            : 0.0f;
   } else if (!state->shot_timer_hold ||
              now_ms >= state->shot_timer_hold_until_ms) {
     state->shot_timer_hold = false;

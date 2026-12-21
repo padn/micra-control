@@ -213,6 +213,7 @@ void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
   if (!session_ready) {
     snapshot->status = ControllerStatus::Offline;
     snapshot->ready_at_ms = 0;
+    snapshot->brew_started_at_ms = 0;
     return;
   }
   if (snapshot->connected && !was_connected) {
@@ -224,17 +225,23 @@ void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
       s_context.entity_tracker.brewing) {
     snapshot->status = ControllerStatus::Brewing;
     snapshot->ready_at_ms = 0;
+    const int64_t now_ms = esp_timer_get_time() / 1000;
     if (s_context.entity_tracker.brew_start_seen &&
         std::time(nullptr) > kClockReadyEpoch) {
       const double now_epoch = static_cast<double>(std::time(nullptr));
       snapshot->brew_seconds = static_cast<float>(
           std::max(0.0, now_epoch -
                             s_context.entity_tracker.brew_start_epoch));
+      snapshot->brew_started_at_ms =
+          now_ms - static_cast<int64_t>(snapshot->brew_seconds * 1000.0f);
+    } else if (snapshot->brew_started_at_ms == 0) {
+      snapshot->brew_started_at_ms = now_ms;
     }
     return;
   }
 
   snapshot->brew_seconds = 0.0f;
+  snapshot->brew_started_at_ms = 0;
   if (!snapshot->power_on) {
     snapshot->status = ControllerStatus::Standby;
     snapshot->ready_at_ms = 0;
