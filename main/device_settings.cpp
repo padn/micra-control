@@ -32,7 +32,13 @@ struct PersistedSettingsV1 {
 }  // namespace
 
 esp_err_t device_settings_init() {
-  return nvs_flash_init();
+  esp_err_t error = nvs_flash_init();
+  if (error == ESP_ERR_NVS_NO_FREE_PAGES ||
+      error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    error = nvs_flash_erase();
+    if (error == ESP_OK) error = nvs_flash_init();
+  }
+  return error;
 }
 
 esp_err_t device_settings_load(DeviceSettings *settings) {

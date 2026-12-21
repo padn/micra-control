@@ -772,7 +772,11 @@ void initialize_display() {
 
 extern "C" void app_main() {
   ESP_ERROR_CHECK(device_settings_init());
-  ESP_ERROR_CHECK(device_settings_load(&s_device_settings));
+  const esp_err_t load_error = device_settings_load(&s_device_settings);
+  if (load_error != ESP_OK) {
+    ESP_LOGE(kTag, "Stored settings unusable: %s", esp_err_to_name(load_error));
+    std::memset(&s_device_settings, 0, sizeof(s_device_settings));
+  }
 
   controller_state_init(s_controller_state);
   initialize_display();
