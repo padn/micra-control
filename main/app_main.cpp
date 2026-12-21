@@ -554,7 +554,7 @@ void apply_remote_snapshot(ControllerState *state,
   }
   if (s_coffee_commit_at_ms == 0 && !s_coffee_command_pending) {
     state->coffee_target_c = snapshot.coffee_target_c;
-  } else if (s_coffee_command_pending) {
+  } else if (s_coffee_commit_at_ms == 0) {
     state->coffee_target_c = s_pending_coffee_target_c;
   }
 
@@ -565,7 +565,7 @@ void apply_remote_snapshot(ControllerState *state,
   }
   if (s_steam_commit_at_ms == 0 && !s_steam_command_pending) {
     state->steam_level = snapshot.steam_level;
-  } else if (s_steam_command_pending) {
+  } else if (s_steam_commit_at_ms == 0) {
     state->steam_level = s_pending_steam_level;
   }
   state->coffee_target_pending =
