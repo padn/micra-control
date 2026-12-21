@@ -105,6 +105,7 @@ TEST(HaProtocol, ParsesTimestampsAndRejectsMalformedValues) {
   double offset_epoch = 0;
   ASSERT_TRUE(ha_protocol_parse_timestamp(
       "2026-03-01T10:20:30Z", &utc_epoch));
+  EXPECT_NEAR(utc_epoch, 1772360430.0, 0.001);
   ASSERT_TRUE(ha_protocol_parse_timestamp(
       "2026-03-01T11:20:30+01:00", &offset_epoch));
   EXPECT_NEAR(utc_epoch, offset_epoch, 0.001);
@@ -115,6 +116,7 @@ TEST(HaProtocol, ParsesTimestampsAndRejectsMalformedValues) {
   EXPECT_NEAR(fractional_epoch - utc_epoch, 0.5, 0.001);
   EXPECT_FALSE(ha_protocol_parse_timestamp("not a timestamp", &utc_epoch));
   EXPECT_FALSE(ha_protocol_parse_timestamp("1-1-1T1:1:1", &utc_epoch));
+  EXPECT_FALSE(ha_protocol_parse_timestamp("2026-13-01T10:20:30Z", &utc_epoch));
   EXPECT_FALSE(ha_protocol_parse_timestamp(nullptr, &utc_epoch));
   EXPECT_FALSE(ha_protocol_parse_timestamp(
       "2026-03-01T10:20:30Z", nullptr));

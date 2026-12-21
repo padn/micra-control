@@ -19,6 +19,7 @@ enum {
 
 static pcnt_unit_handle_t s_encoder_unit;
 static int32_t s_encoder_remainder;
+static int s_encoder_last_count;
 static bool s_button_candidate_down;
 static bool s_button_stable_down;
 static bool s_long_press_reported;
@@ -47,8 +48,13 @@ esp_err_t panel_input_init(void) {
   const pcnt_unit_config_t unit_config = {
     .high_limit = ENCODER_COUNT_LIMIT,
     .low_limit = -ENCODER_COUNT_LIMIT,
+    .flags = {
+      .accum_count = 1,
+    },
   };
   ESP_RETURN_ON_ERROR(pcnt_new_unit(&unit_config, &s_encoder_unit), TAG, "create encoder counter");
+  ESP_RETURN_ON_ERROR(pcnt_unit_add_watch_point(s_encoder_unit, ENCODER_COUNT_LIMIT), TAG, "add encoder high watch point");
+  ESP_RETURN_ON_ERROR(pcnt_unit_add_watch_point(s_encoder_unit, -ENCODER_COUNT_LIMIT), TAG, "add encoder low watch point");
 
   const pcnt_glitch_filter_config_t filter_config = {
     .max_glitch_ns = 1000,
@@ -88,9 +94,10 @@ esp_err_t panel_input_read(panel_input_sample_t *sample) {
 
   int count = 0;
   ESP_RETURN_ON_ERROR(pcnt_unit_get_count(s_encoder_unit, &count), TAG, "read encoder counter");
-  ESP_RETURN_ON_ERROR(pcnt_unit_clear_count(s_encoder_unit), TAG, "clear encoder counter");
 
-  const int32_t accumulated = s_encoder_remainder + count;
+  const int delta = count - s_encoder_last_count;
+  s_encoder_last_count = count;
+  const int32_t accumulated = s_encoder_remainder + delta;
   sample->encoder_steps = accumulated / 2;
   s_encoder_remainder = accumulated % 2;
 

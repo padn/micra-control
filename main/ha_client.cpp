@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 
 #include "cJSON.h"
 #include "esp_log.h"
@@ -50,54 +51,51 @@ std::atomic<bool> s_wifi_connected{false};
 std::atomic<bool> s_authenticated{false};
 std::atomic<bool> s_ha_ready{false};
 std::atomic<uint32_t> s_next_message_id{1};
-portMUX_TYPE s_snapshot_mux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE s_pending_command_mux = portMUX_INITIALIZER_UNLOCKED;
 PendingCommand s_pending_commands[kMaxPendingCommands];
 
-HaMachineSnapshot latest_snapshot() {
-  HaMachineSnapshot snapshot;
-  portENTER_CRITICAL(&s_snapshot_mux);
-  snapshot = s_context.latest_snapshot;
-  portEXIT_CRITICAL(&s_snapshot_mux);
-  return snapshot;
-}
+std::mutex s_snapshot_mutex;
 
-void publish_snapshot(const HaMachineSnapshot &snapshot) {
-  HaMachineSnapshot published = snapshot;
-  published.wifi_connected = s_wifi_connected.load();
-  published.connected = published.connected && published.wifi_connected;
-  portENTER_CRITICAL(&s_snapshot_mux);
-  s_context.latest_snapshot = published;
-  portEXIT_CRITICAL(&s_snapshot_mux);
+template <typename Mutate>
+void update_snapshot(Mutate mutate) {
+  std::lock_guard<std::mutex> lock(s_snapshot_mutex);
+  HaMachineSnapshot snapshot = s_context.latest_snapshot;
+  if (!mutate(snapshot)) return;
+  snapshot.wifi_connected = s_wifi_connected.load();
+  snapshot.connected = snapshot.connected && snapshot.wifi_connected;
+  s_context.latest_snapshot = snapshot;
   if (s_context.snapshot_queue != nullptr) {
-    xQueueOverwrite(s_context.snapshot_queue, &published);
+    xQueueOverwrite(s_context.snapshot_queue, &snapshot);
   }
 }
 
 void set_snapshot_error(const char *message) {
-  HaMachineSnapshot snapshot = latest_snapshot();
-  std::snprintf(snapshot.error, sizeof(snapshot.error), "%s",
-                message == nullptr ? "" : message);
-  publish_snapshot(snapshot);
+  update_snapshot([message](HaMachineSnapshot &snapshot) {
+    std::snprintf(snapshot.error, sizeof(snapshot.error), "%s",
+                 message == nullptr ? "" : message);
+    return true;
+  });
 }
 
 void set_command_error(const char *message, uint32_t command_token) {
-  HaMachineSnapshot snapshot = latest_snapshot();
-  ++snapshot.command_error_sequence;
-  snapshot.command_error_tokens[snapshot.command_error_sequence % 16] =
-      command_token;
-  std::snprintf(snapshot.error, sizeof(snapshot.error), "%s",
-                message == nullptr ? "" : message);
-  publish_snapshot(snapshot);
+  update_snapshot([message, command_token](HaMachineSnapshot &snapshot) {
+    ++snapshot.command_error_sequence;
+    snapshot.command_error_tokens[snapshot.command_error_sequence % 16] =
+        command_token;
+    std::snprintf(snapshot.error, sizeof(snapshot.error), "%s",
+                 message == nullptr ? "" : message);
+    return true;
+  });
 }
 
 void set_command_success(uint32_t command_token) {
-  HaMachineSnapshot snapshot = latest_snapshot();
-  ++snapshot.command_success_sequence;
-  snapshot.command_success_tokens[snapshot.command_success_sequence % 16] =
-      command_token;
-  snapshot.error[0] = '\0';
-  publish_snapshot(snapshot);
+  update_snapshot([command_token](HaMachineSnapshot &snapshot) {
+    ++snapshot.command_success_sequence;
+    snapshot.command_success_tokens[snapshot.command_success_sequence % 16] =
+        command_token;
+    snapshot.error[0] = '\0';
+    return true;
+  });
 }
 
 bool remember_pending_command(uint32_t id, uint32_t token) {
@@ -213,6 +211,7 @@ void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
   if (!session_ready) {
     snapshot->status = ControllerStatus::Offline;
     snapshot->ready_at_ms = 0;
+    snapshot->brew_started_at_ms = 0;
     return;
   }
   if (snapshot->connected && !was_connected) {
@@ -224,17 +223,23 @@ void refresh_connection_and_status(HaMachineSnapshot *snapshot) {
       s_context.entity_tracker.brewing) {
     snapshot->status = ControllerStatus::Brewing;
     snapshot->ready_at_ms = 0;
+    const int64_t now_ms = esp_timer_get_time() / 1000;
     if (s_context.entity_tracker.brew_start_seen &&
         std::time(nullptr) > kClockReadyEpoch) {
       const double now_epoch = static_cast<double>(std::time(nullptr));
       snapshot->brew_seconds = static_cast<float>(
           std::max(0.0, now_epoch -
                             s_context.entity_tracker.brew_start_epoch));
+      snapshot->brew_started_at_ms =
+          now_ms - static_cast<int64_t>(snapshot->brew_seconds * 1000.0f);
+    } else if (snapshot->brew_started_at_ms == 0) {
+      snapshot->brew_started_at_ms = now_ms;
     }
     return;
   }
 
   snapshot->brew_seconds = 0.0f;
+  snapshot->brew_started_at_ms = 0;
   if (!snapshot->power_on) {
     snapshot->status = ControllerStatus::Standby;
     snapshot->ready_at_ms = 0;
@@ -326,9 +331,10 @@ void handle_server_message(const char *payload, size_t length) {
       if (success) {
         s_context.subscription_ready = true;
         ESP_LOGI(kTag, "Home Assistant entity subscription active");
-        HaMachineSnapshot snapshot = latest_snapshot();
-        refresh_connection_and_status(&snapshot);
-        publish_snapshot(snapshot);
+        update_snapshot([](HaMachineSnapshot &snapshot) {
+          refresh_connection_and_status(&snapshot);
+          return true;
+        });
       } else {
         s_context.subscription_ready = false;
         const cJSON *error = cJSON_GetObjectItemCaseSensitive(message, "error");
@@ -368,16 +374,14 @@ void handle_server_message(const char *payload, size_t length) {
                             : 0;
     if (id == s_context.subscription_id) {
       const cJSON *event = cJSON_GetObjectItemCaseSensitive(message, "event");
-      HaMachineSnapshot snapshot = latest_snapshot();
-      const bool updated =
-          apply_entity_map(cJSON_GetObjectItemCaseSensitive(event, "a"), false,
-                           &snapshot) |
-          apply_entity_map(cJSON_GetObjectItemCaseSensitive(event, "c"), true,
-                           &snapshot);
-      if (updated) {
-        refresh_connection_and_status(&snapshot);
-        publish_snapshot(snapshot);
-      }
+      update_snapshot([event](HaMachineSnapshot &snapshot) {
+        const bool added = apply_entity_map(
+            cJSON_GetObjectItemCaseSensitive(event, "a"), false, &snapshot);
+        const bool changed = apply_entity_map(
+            cJSON_GetObjectItemCaseSensitive(event, "c"), true, &snapshot);
+        if (added || changed) refresh_connection_and_status(&snapshot);
+        return added || changed;
+      });
     }
   }
 
@@ -392,13 +396,14 @@ void reset_session_state(const char *message) {
   s_context.subscription_ready = false;
   s_context.subscription_id = 0;
 
-  HaMachineSnapshot snapshot = latest_snapshot();
-  snapshot.connected = false;
-  snapshot.status = ControllerStatus::Offline;
-  snapshot.ready_at_ms = 0;
-  snapshot.wifi_connected = s_wifi_connected.load();
-  std::snprintf(snapshot.error, sizeof(snapshot.error), "%s", message);
-  publish_snapshot(snapshot);
+  update_snapshot([message](HaMachineSnapshot &snapshot) {
+    snapshot.connected = false;
+    snapshot.status = ControllerStatus::Offline;
+    snapshot.ready_at_ms = 0;
+    snapshot.wifi_connected = s_wifi_connected.load();
+    std::snprintf(snapshot.error, sizeof(snapshot.error), "%s", message);
+    return true;
+  });
 }
 
 void websocket_event_handler(void *handler_args, esp_event_base_t,
@@ -518,11 +523,13 @@ esp_err_t ha_client_start(const DeviceSettings *settings,
   clear_pending_commands();
   s_context.settings = settings;
   s_context.snapshot_queue = snapshot_queue;
-  s_context.latest_snapshot.status = ControllerStatus::Offline;
-  s_context.latest_snapshot.coffee_target_c = 93.0f;
-  s_context.latest_snapshot.steam_level = 2;
-  s_context.latest_snapshot.wifi_connected = s_wifi_connected.load();
-  publish_snapshot(s_context.latest_snapshot);
+  update_snapshot([](HaMachineSnapshot &snapshot) {
+    snapshot = HaMachineSnapshot{};
+    snapshot.status = ControllerStatus::Offline;
+    snapshot.coffee_target_c = 93.0f;
+    snapshot.steam_level = 2;
+    return true;
+  });
 
   char base_url[sizeof(settings->home_assistant_url)];
   std::snprintf(base_url, sizeof(base_url), "%s",
@@ -578,19 +585,21 @@ esp_err_t ha_client_start(const DeviceSettings *settings,
 
 void ha_client_set_wifi_connected(bool connected) {
   s_wifi_connected.store(connected);
-  HaMachineSnapshot snapshot = latest_snapshot();
-  snapshot.wifi_connected = connected;
-  if (!connected) {
-    snapshot.connected = false;
-    std::snprintf(snapshot.error, sizeof(snapshot.error), "Wi-Fi disconnected");
-  } else {
-    snapshot.connected = s_ha_ready.load();
-    if (snapshot.connected &&
-        std::strcmp(snapshot.error, "Wi-Fi disconnected") == 0) {
-      snapshot.error[0] = '\0';
+  update_snapshot([connected](HaMachineSnapshot &snapshot) {
+    snapshot.wifi_connected = connected;
+    if (!connected) {
+      snapshot.connected = false;
+      std::snprintf(snapshot.error, sizeof(snapshot.error),
+                    "Wi-Fi disconnected");
+    } else {
+      snapshot.connected = s_ha_ready.load();
+      if (snapshot.connected &&
+          std::strcmp(snapshot.error, "Wi-Fi disconnected") == 0) {
+        snapshot.error[0] = '\0';
+      }
     }
-  }
-  publish_snapshot(snapshot);
+    return true;
+  });
 }
 
 bool ha_client_is_connected() {

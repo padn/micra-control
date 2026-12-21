@@ -12,6 +12,7 @@ struct HaMachineSnapshot {
   bool backflush_active;
   float coffee_target_c;
   float brew_seconds;
+  int64_t brew_started_at_ms;
   int steam_level;
   ControllerStatus status;
   int64_t ready_at_ms;

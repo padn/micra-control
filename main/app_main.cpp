@@ -1,6 +1,7 @@
 #include <LovyanGFX.hpp>
 #include <lvgl.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -262,6 +263,7 @@ void network_task(void *) {
         publish_network_error(true, "HA not configured");
         configuration_error_published = true;
       }
+      vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
     if (!device_settings_entities_configured(&s_device_settings)) {
@@ -269,6 +271,7 @@ void network_task(void *) {
         publish_network_error(true, "HA entities not configured");
         configuration_error_published = true;
       }
+      vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
     configuration_error_published = false;
@@ -552,7 +555,7 @@ void apply_remote_snapshot(ControllerState *state,
   }
   if (s_coffee_commit_at_ms == 0 && !s_coffee_command_pending) {
     state->coffee_target_c = snapshot.coffee_target_c;
-  } else if (s_coffee_command_pending) {
+  } else if (s_coffee_commit_at_ms == 0) {
     state->coffee_target_c = s_pending_coffee_target_c;
   }
 
@@ -563,7 +566,7 @@ void apply_remote_snapshot(ControllerState *state,
   }
   if (s_steam_commit_at_ms == 0 && !s_steam_command_pending) {
     state->steam_level = snapshot.steam_level;
-  } else if (s_steam_command_pending) {
+  } else if (s_steam_commit_at_ms == 0) {
     state->steam_level = s_pending_steam_level;
   }
   state->coffee_target_pending =
@@ -571,7 +574,12 @@ void apply_remote_snapshot(ControllerState *state,
   state->steam_level_pending =
       s_steam_commit_at_ms != 0 || s_steam_command_pending;
   if (remote_brewing) {
-    state->brew_seconds = snapshot.brew_seconds;
+    state->brew_seconds =
+        snapshot.brew_started_at_ms > 0
+            ? static_cast<float>(std::max<int64_t>(
+                  0, now_ms - snapshot.brew_started_at_ms)) /
+                  1000.0f
+            : 0.0f;
   } else if (!state->shot_timer_hold ||
              now_ms >= state->shot_timer_hold_until_ms) {
     state->shot_timer_hold = false;
@@ -764,7 +772,11 @@ void initialize_display() {
 
 extern "C" void app_main() {
   ESP_ERROR_CHECK(device_settings_init());
-  ESP_ERROR_CHECK(device_settings_load(&s_device_settings));
+  const esp_err_t load_error = device_settings_load(&s_device_settings);
+  if (load_error != ESP_OK) {
+    ESP_LOGE(kTag, "Stored settings unusable: %s", esp_err_to_name(load_error));
+    std::memset(&s_device_settings, 0, sizeof(s_device_settings));
+  }
 
   controller_state_init(s_controller_state);
   initialize_display();

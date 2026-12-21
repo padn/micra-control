@@ -17,7 +17,9 @@ brew-start time, boiler-ready time, water-tank sensor, backflush sensor, and
 backflush button. These are stored in the device's NVS settings, not compiled
 into the firmware or kept in this repository. Saved SSID, Home Assistant URL,
 and entity IDs appear in the form. Password and token values are never
-prefilled; leaving those fields blank preserves the saved values.
+prefilled; leaving those fields blank preserves the saved values, and
+checkboxes remove them. Clearing any other field removes its value. Changing
+the Home Assistant URL requires entering the token again.
 
 To reopen setup on a configured panel, hold the panel button while powering
 it on. Existing settings from older firmware versions are preserved; enter
