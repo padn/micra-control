@@ -489,6 +489,7 @@ void controller_ui_render(const ControllerState &state, int64_t now_ms) {
                                  : "--",
              state.error[0] == '\0' ? controller_status_text(state.status)
                                     : state.error);
+    lv_label_set_text(s_info_label, text);
   } else {
     lv_obj_set_hidden(s_info_label, false);
     lv_obj_set_hidden(s_setup_qr, true);
@@ -499,6 +500,6 @@ void controller_ui_render(const ControllerState &state, int64_t now_ms) {
              "HA API  not configured\nMachine  %s",
              state.wifi_connected ? "online" : "offline",
              controller_status_text(state.status));
+    lv_label_set_text(s_info_label, text);
   }
-  lv_label_set_text(s_info_label, text);
 }
