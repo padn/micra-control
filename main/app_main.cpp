@@ -262,6 +262,7 @@ void network_task(void *) {
         publish_network_error(true, "HA not configured");
         configuration_error_published = true;
       }
+      vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
     if (!device_settings_entities_configured(&s_device_settings)) {
@@ -269,6 +270,7 @@ void network_task(void *) {
         publish_network_error(true, "HA entities not configured");
         configuration_error_published = true;
       }
+      vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
     configuration_error_published = false;
