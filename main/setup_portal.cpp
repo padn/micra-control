@@ -10,6 +10,7 @@
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_wifi.h"
+#include "bootloader_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "setup_form.h"
@@ -241,10 +242,12 @@ esp_err_t setup_portal_start(const DeviceSettings *settings,
     return ESP_ERR_INVALID_SIZE;
   }
 
+  bootloader_random_enable();
   for (size_t i = 0; i < kApPasswordLength; ++i) {
     password[i] = kApPasswordAlphabet[
         esp_random() % (sizeof(kApPasswordAlphabet) - 1)];
   }
+  bootloader_random_disable();
   password[kApPasswordLength] = '\0';
 
   ESP_RETURN_ON_ERROR(esp_netif_init(), kTag, "initialize network interface");
