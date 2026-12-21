@@ -4,9 +4,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 
 namespace {
+
+int64_t days_from_civil(int64_t year, int64_t month, int64_t day) {
+  year -= month <= 2 ? 1 : 0;
+  const int64_t era = (year >= 0 ? year : year - 399) / 400;
+  const int64_t yoe = year - era * 400;
+  const int64_t doy =
+      (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+  const int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + doe - 719468;
+}
 
 bool parse_switch_state(const char *state, bool *value) {
   if (std::strcmp(state, "on") == 0) {
@@ -32,16 +41,9 @@ bool ha_protocol_parse_timestamp(const char *value, double *epoch) {
                   &year, &month, &day, &hour, &minute, &second) != 6) {
     return false;
   }
-
-  struct tm parsed {};
-  parsed.tm_year = year - 1900;
-  parsed.tm_mon = month - 1;
-  parsed.tm_mday = day;
-  parsed.tm_hour = hour;
-  parsed.tm_min = minute;
-  parsed.tm_sec = second;
-  const time_t base = std::mktime(&parsed);
-  if (base == static_cast<time_t>(-1)) {
+  if (month < 1 || month > 12 || day < 1 || day > 31 ||
+      hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+      second < 0 || second > 60) {
     return false;
   }
 
@@ -67,7 +69,10 @@ bool ha_protocol_parse_timestamp(const char *value, double *epoch) {
     return false;
   }
 
-  *epoch = static_cast<double>(base) - offset_seconds + fractional;
+  const double base = static_cast<double>(
+      days_from_civil(year, month, day) * 86400 + hour * 3600 +
+      minute * 60 + second);
+  *epoch = base - offset_seconds + fractional;
   return true;
 }
 
