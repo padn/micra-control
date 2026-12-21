@@ -28,7 +28,9 @@ constexpr char kFormStartHtml[] =
     "label{display:block;margin:1rem 0 .25rem}input{box-sizing:border-box;width:100%;"
     "padding:.7rem}button{margin-top:1.5rem;padding:.8rem 1.2rem}</style>"
     "<h1>Pacamara setup</h1><p>Enter your Wi-Fi and Home Assistant settings. "
-    "Password and token fields are not prefilled; leave them blank to keep saved values.</p>"
+    "Password and token fields are not prefilled; leave them blank to keep saved values. "
+    "Clearing any other field removes its value. Changing the Home Assistant URL "
+    "requires entering the token again.</p>"
     "<p>Use an http:// Home Assistant URL. Settings are stored in device "
     "flash without encryption.</p>"
     "<form method=\"post\" action=\"/save\">";
@@ -36,9 +38,11 @@ constexpr char kSecretFieldsHtml[] =
     "<label>Wi-Fi password</label><input name=\"wifi_password\" type=\"password\" "
     "maxlength=\"64\" autocomplete=\"new-password\" "
     "placeholder=\"Leave blank to keep saved password\">"
+    "<label><input name=\"clear_wifi_password\" type=\"checkbox\" value=\"1\" style=\"width:auto\"> Remove saved Wi-Fi password (open network)</label>"
     "<label>Long-lived access token</label><input name=\"ha_token\" type=\"password\" "
     "maxlength=\"512\" autocomplete=\"new-password\" "
-    "placeholder=\"Leave blank to keep saved token\">";
+    "placeholder=\"Leave blank to keep saved token\">"
+    "<label><input name=\"clear_ha_token\" type=\"checkbox\" value=\"1\" style=\"width:auto\"> Remove saved token</label>";
 constexpr char kEntityFieldsHeading[] = "<h2>Home Assistant entity IDs</h2>";
 constexpr char kFormEndHtml[] =
     "<button type=\"submit\">Save and restart</button></form></html>";
@@ -198,7 +202,8 @@ esp_err_t save_handler(httpd_req_t *request) {
   if (!setup_form_parse(body, &candidate) ||
       device_settings_validate(&candidate) != ESP_OK) {
     return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
-                               "Check the SSID, HA settings, and entity IDs");
+                               "Check the SSID, HA settings, and entity IDs. "
+                               "Re-enter the token when changing the URL.");
   }
 
   esp_err_t error = device_settings_save(&candidate);

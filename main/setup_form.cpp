@@ -51,63 +51,67 @@ bool copy_field(char *destination, size_t capacity, const char *value) {
   return true;
 }
 
-bool apply_form_field(DeviceSettings *settings, const char *key,
-                      const char *value) {
-  if (std::strcmp(key, "wifi_ssid") == 0) {
-    return value[0] == '\0' || copy_field(settings->wifi_ssid,
-                                           sizeof(settings->wifi_ssid), value);
-  }
+struct FormFlags {
+  bool clear_wifi_password;
+  bool clear_ha_token;
+  bool ha_token_provided;
+};
+
+bool apply_form_field(DeviceSettings *settings, FormFlags *flags,
+                      const char *key, const char *value) {
   if (std::strcmp(key, "wifi_password") == 0) {
     return value[0] == '\0' || copy_field(settings->wifi_password,
-                                           sizeof(settings->wifi_password), value);
-  }
-  if (std::strcmp(key, "ha_url") == 0) {
-    return value[0] == '\0' || copy_field(settings->home_assistant_url,
-                                           sizeof(settings->home_assistant_url), value);
+                                            sizeof(settings->wifi_password), value);
   }
   if (std::strcmp(key, "ha_token") == 0) {
-    return value[0] == '\0' || copy_field(settings->home_assistant_token,
-                                           sizeof(settings->home_assistant_token), value);
+    if (value[0] == '\0') return true;
+    flags->ha_token_provided = true;
+    return copy_field(settings->home_assistant_token,
+                      sizeof(settings->home_assistant_token), value);
   }
-  if (std::strcmp(key, "ha_power_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_power_entity,
-                                           sizeof(settings->ha_power_entity), value);
+  if (std::strcmp(key, "clear_wifi_password") == 0) {
+    flags->clear_wifi_password = true;
+    return true;
   }
-  if (std::strcmp(key, "ha_coffee_target_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_coffee_target_entity,
-                                           sizeof(settings->ha_coffee_target_entity), value);
+  if (std::strcmp(key, "clear_ha_token") == 0) {
+    flags->clear_ha_token = true;
+    return true;
   }
-  if (std::strcmp(key, "ha_steam_boiler_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_steam_boiler_entity,
-                                           sizeof(settings->ha_steam_boiler_entity), value);
-  }
-  if (std::strcmp(key, "ha_steam_level_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_steam_level_entity,
-                                           sizeof(settings->ha_steam_level_entity), value);
-  }
-  if (std::strcmp(key, "ha_brewing_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_brewing_entity,
-                                           sizeof(settings->ha_brewing_entity), value);
-  }
-  if (std::strcmp(key, "ha_brew_start_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_brew_start_entity,
-                                           sizeof(settings->ha_brew_start_entity), value);
-  }
-  if (std::strcmp(key, "ha_ready_time_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_ready_time_entity,
-                                           sizeof(settings->ha_ready_time_entity), value);
-  }
-  if (std::strcmp(key, "ha_tank_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_tank_entity,
-                                           sizeof(settings->ha_tank_entity), value);
-  }
-  if (std::strcmp(key, "ha_backflush_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_backflush_entity,
-                                           sizeof(settings->ha_backflush_entity), value);
-  }
-  if (std::strcmp(key, "ha_backflush_button_entity") == 0) {
-    return value[0] == '\0' || copy_field(settings->ha_backflush_button_entity,
-                                           sizeof(settings->ha_backflush_button_entity), value);
+
+  struct TextField {
+    const char *key;
+    char *destination;
+    size_t capacity;
+  };
+  const TextField fields[] = {
+      {"wifi_ssid", settings->wifi_ssid, sizeof(settings->wifi_ssid)},
+      {"ha_url", settings->home_assistant_url,
+       sizeof(settings->home_assistant_url)},
+      {"ha_power_entity", settings->ha_power_entity,
+       sizeof(settings->ha_power_entity)},
+      {"ha_coffee_target_entity", settings->ha_coffee_target_entity,
+       sizeof(settings->ha_coffee_target_entity)},
+      {"ha_steam_boiler_entity", settings->ha_steam_boiler_entity,
+       sizeof(settings->ha_steam_boiler_entity)},
+      {"ha_steam_level_entity", settings->ha_steam_level_entity,
+       sizeof(settings->ha_steam_level_entity)},
+      {"ha_brewing_entity", settings->ha_brewing_entity,
+       sizeof(settings->ha_brewing_entity)},
+      {"ha_brew_start_entity", settings->ha_brew_start_entity,
+       sizeof(settings->ha_brew_start_entity)},
+      {"ha_ready_time_entity", settings->ha_ready_time_entity,
+       sizeof(settings->ha_ready_time_entity)},
+      {"ha_tank_entity", settings->ha_tank_entity,
+       sizeof(settings->ha_tank_entity)},
+      {"ha_backflush_entity", settings->ha_backflush_entity,
+       sizeof(settings->ha_backflush_entity)},
+      {"ha_backflush_button_entity", settings->ha_backflush_button_entity,
+       sizeof(settings->ha_backflush_button_entity)},
+  };
+  for (const TextField &field : fields) {
+    if (std::strcmp(key, field.key) == 0) {
+      return copy_field(field.destination, field.capacity, value);
+    }
   }
   return true;
 }
@@ -116,6 +120,11 @@ bool apply_form_field(DeviceSettings *settings, const char *key,
 
 bool setup_form_parse(const char *body, DeviceSettings *settings) {
   if (body == nullptr || settings == nullptr) return false;
+  char original_url[sizeof(settings->home_assistant_url)];
+  std::memcpy(original_url, settings->home_assistant_url,
+              sizeof(original_url));
+  original_url[sizeof(original_url) - 1] = '\0';
+  FormFlags flags{};
   size_t position = 0;
   while (body[position] != '\0') {
     const char *pair_end = std::strchr(body + position, '&');
@@ -135,11 +144,18 @@ bool setup_form_parse(const char *body, DeviceSettings *settings) {
                           pair_length - static_cast<size_t>(
                               separator + 1 - (body + position)),
                           value, sizeof(value)) ||
-        !apply_form_field(settings, key, value)) {
+        !apply_form_field(settings, &flags, key, value)) {
       return false;
     }
     if (pair_end == nullptr) break;
     position = static_cast<size_t>(pair_end - body) + 1;
+  }
+  if (flags.clear_wifi_password) settings->wifi_password[0] = '\0';
+  if (flags.clear_ha_token) settings->home_assistant_token[0] = '\0';
+  if (settings->home_assistant_token[0] != '\0' &&
+      !flags.ha_token_provided &&
+      std::strcmp(original_url, settings->home_assistant_url) != 0) {
+    return false;
   }
   return true;
 }
